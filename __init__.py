@@ -11,9 +11,10 @@
   4. 点击走无障碍通道，不会被 App 检测（iOS 的 WDA 点击容易被拦截）
 
 功能流程：
-  启动 App → 跳开屏广告 → 清弹窗 → 校验首页 → 点右上角「免」字进广告
-  → 等倒计时结束（支持 60s+ 长广告/防直播诱导/防跳转劫持/防短剧误判）
-  → 点「领取成功」→ 点「领取奖励」→ 自动进下一轮 → 循环（领满自动退出）
+   启动 App → 跳开屏广告 → 清弹窗 → 校验首页 → 动态发现广告入口（「免」/「免费听」）
+   → 控件树/OCR 未命中时回退坐标预设 → 进广告
+   → 等倒计时结束（支持 60s+ 长广告/防直播诱导/防跳转劫持/防短剧误判）
+   → 点「领取成功」→ 点「领取奖励」→ 自动进下一轮 → 循环（领满自动退出）
 """
 
 import importlib.util
@@ -42,7 +43,7 @@ _DEFAULT_CONFIG = {
     "MAX_IDLE_ROUNDS": 10,
     "FIRST_ROUND_TIMEOUT": 70,
     "AD_COUNTDOWN_TIMEOUT": 65,
-    "MAX_AD_TIMEOUT": 95,
+    "MAX_AD_TIMEOUT": 150,
     "COUNTDOWN_STALL_TIMEOUT": 15,
     "SELECTOR_MODE": 2,
     "KEEP_SCREEN_ON": True,
@@ -54,19 +55,70 @@ _DEFAULT_CONFIG = {
     "MIAN_PRESETS": {
         "default_top_right": (0.937, 0.063),
         "huawei_play_side": (0.790, 0.814),
+        "redmi_note_14_pro_plus": (0.798, 0.836),
     },
-    "MIAN_PRESET": "default_top_right",
+    "MIAN_PRESET": "redmi_note_14_pro_plus",
     "MIAN_X_RATIO": None,
     "MIAN_Y_RATIO": None,
-    "MIAN_FALLBACK_RATIOS": ((0.937, 0.063), (0.790, 0.814)),
+    "MIAN_FALLBACK_RATIOS": ((0.798, 0.836), (0.937, 0.063), (0.790, 0.814)),
     "AUTO_TRY_MIAN_FALLBACK": True,
     "AUTO_CLICK_MIAN": True,
+    # 动态入口发现（抗 App 改版）
+    "DYNAMIC_ENTRY_ENABLED": True,
+    "ENTRY_SEARCH_REGIONS": ((0.55, 0.65, 1.00, 0.96), (0.70, 0.00, 1.00, 0.22)),
+    "ENTRY_FULLSCREEN_FALLBACK": True,
+    "ENTRY_KEYWORDS": ("免费听歌", "免费听", "看广告免费", "免字", "免"),
+    "ENTRY_EXCLUDE_KEYWORDS": (
+        "开通会员", "立即开通", "SVIP", "立即购买", "立即下载",
+        "看视频领取", "领取更多时长", "续费会员", "会员享专属",
+    ),
+    "ENTRY_EXCLUDE_REGEXES": (r"免费听\s*\d+\s*天", r"免费听\s*\d+\s*日"),
+    # 外置界面识别文案
+    "HOME_TOP_ANCHORS": ("模式探索", "模式选择"),
+    "HOME_BOTTOM_TABS": ("发现", "音乐", "我的"),
+    "HOME_ANCHOR_KEYWORDS": ("模式选择", "模式探索", "发现", "音乐"),
+    "SPLASH_SKIP_KEYWORDS": ("跳过广告", "跳过"),
+    "POPUP_KEYWORDS": (
+        "续费会员", "会员享专属", "开通会员", "立即开通",
+        "看视频领取", "领取更多时长", "看视频得",
+    ),
+    "CLOSE_KEYWORDS": (
+        "关闭", "以后再说", "暂不", "稍后", "我知道了", "取消", "×", "✕", "✖",
+        "放弃下载", "取消下载", "暂不下载", "不下载",
+    ),
+    "COUNTDOWN_KEYWORDS": (
+        "秒后可领取", "秒后领取", "秒后关闭", "秒后获得",
+        "s后可领取", "s后领取", "S后可领取", "S后领取",
+    ),
+    "CONTINUE_WATCHING_KEYWORDS": ("继续观看", "继续看视频", "继续看广告"),
+    "RETENTION_REGEXES": (r"再看\s*\d+\s*秒", r"第\s*\d+\s*日免费听"),
+    "QUOTA_EXHAUSTED_KEYWORDS": (
+        "今日已领完", "今日次数已用完", "今日已达上限",
+        "明日再来", "明天再来", "次数已用完",
+    ),
+    "QUOTA_PROMO_REGEXES": (r"免费听\s*\d+\s*天", r"免费听\s*\d+\s*日"),
+    "QUOTA_PROMO_HINTS": ("开通会员", "SVIP", "会员专享", "立即开通"),
+    "DOWNLOAD_POPUP_HINTS": ("立即下载", "下载安装", "去下载"),
+    "DOWNLOAD_POPUP_EXIT_KEYWORDS": ("放弃下载", "取消下载", "暂不下载", "不下载"),
+    "APP_VERSION_ALERT": True,
 }
 
 
 def _is_valid_number(val):
     """判断是否为有效数值（排除 bool）。"""
     return not isinstance(val, bool) and isinstance(val, (int, float))
+
+
+def _parse_rect_delayed(val):
+    """_validate_config 阶段 _parse_rect 尚未定义，提供轻量 4 元比例序列解析。"""
+    if isinstance(val, (list, tuple)) and len(val) == 4:
+        try:
+            nums = [float(v) for v in val]
+            if all(_is_valid_number(v) for v in nums):
+                return nums
+        except (TypeError, ValueError):
+            pass
+    return None
 
 
 def _validate_config(resolved):
@@ -117,6 +169,19 @@ def _validate_config(resolved):
             f"AD_COUNTDOWN_TIMEOUT={resolved['AD_COUNTDOWN_TIMEOUT']!r}，已自动上调"
         )
         resolved["MAX_AD_TIMEOUT"] = resolved["AD_COUNTDOWN_TIMEOUT"]
+
+    regions = resolved.get("ENTRY_SEARCH_REGIONS")
+    valid_regions = []
+    if isinstance(regions, (list, tuple)):
+        for region in regions:
+            parsed = _parse_rect_delayed(region)
+            if parsed is not None and all(0.0 <= v <= 1.0 for v in parsed) and parsed[0] < parsed[2] and parsed[1] < parsed[3]:
+                valid_regions.append(tuple(parsed))
+    if not valid_regions:
+        warnings.append("ENTRY_SEARCH_REGIONS 非法，已回退默认搜索区域")
+        resolved["ENTRY_SEARCH_REGIONS"] = _DEFAULT_CONFIG["ENTRY_SEARCH_REGIONS"]
+    else:
+        resolved["ENTRY_SEARCH_REGIONS"] = tuple(valid_regions)
 
     return resolved, warnings
 
@@ -215,6 +280,29 @@ MIAN_FALLBACK_RATIOS = _CFG["MIAN_FALLBACK_RATIOS"]
 AUTO_TRY_MIAN_FALLBACK = _CFG["AUTO_TRY_MIAN_FALLBACK"]
 AUTO_CLICK_MIAN = _CFG["AUTO_CLICK_MIAN"]
 
+# 动态入口发现与外置关键词（config.py 可直接覆盖，改文案无需动核心代码）
+DYNAMIC_ENTRY_ENABLED = _CFG["DYNAMIC_ENTRY_ENABLED"]
+ENTRY_SEARCH_REGIONS = _CFG["ENTRY_SEARCH_REGIONS"]
+ENTRY_FULLSCREEN_FALLBACK = _CFG["ENTRY_FULLSCREEN_FALLBACK"]
+ENTRY_KEYWORDS = _CFG["ENTRY_KEYWORDS"]
+ENTRY_EXCLUDE_KEYWORDS = _CFG["ENTRY_EXCLUDE_KEYWORDS"]
+ENTRY_EXCLUDE_REGEXES = _CFG["ENTRY_EXCLUDE_REGEXES"]
+HOME_TOP_ANCHORS = _CFG["HOME_TOP_ANCHORS"]
+HOME_BOTTOM_TABS = _CFG["HOME_BOTTOM_TABS"]
+HOME_ANCHOR_KEYWORDS = _CFG["HOME_ANCHOR_KEYWORDS"]
+SPLASH_SKIP_KEYWORDS = _CFG["SPLASH_SKIP_KEYWORDS"]
+POPUP_KEYWORDS = _CFG["POPUP_KEYWORDS"]
+CLOSE_KEYWORDS = _CFG["CLOSE_KEYWORDS"]
+COUNTDOWN_KEYWORDS = _CFG["COUNTDOWN_KEYWORDS"]
+CONTINUE_WATCHING_KEYWORDS = _CFG["CONTINUE_WATCHING_KEYWORDS"]
+RETENTION_REGEXES = _CFG["RETENTION_REGEXES"]
+QUOTA_EXHAUSTED_KEYWORDS = _CFG["QUOTA_EXHAUSTED_KEYWORDS"]
+QUOTA_PROMO_REGEXES = _CFG["QUOTA_PROMO_REGEXES"]
+QUOTA_PROMO_HINTS = _CFG["QUOTA_PROMO_HINTS"]
+DOWNLOAD_POPUP_HINTS = _CFG["DOWNLOAD_POPUP_HINTS"]
+DOWNLOAD_POPUP_EXIT_KEYWORDS = _CFG["DOWNLOAD_POPUP_EXIT_KEYWORDS"]
+APP_VERSION_ALERT = _CFG["APP_VERSION_ALERT"]
+
 # 运行时全局
 SCREEN_W = 1080
 SCREEN_H = 2400
@@ -230,36 +318,11 @@ SAFE_SYSTEM_PACKAGES = (
     "android",
 )
 
-# 首页特征锚点（顶部探索标签 + 底部导航精确标签，避免被广告正文子串误触发）
-HOME_TOP_ANCHORS = ("模式探索",)
-HOME_BOTTOM_TABS = ("发现", "音乐", "我的")
-HOME_ANCHOR_KEYWORDS = ("模式探索", "发现", "音乐")
-
-# 开屏跳过关键词
-SPLASH_SKIP_KEYWORDS = ("跳过广告", "跳过")
-
-# 普通弹窗黑名单与安全关闭按钮（不放泛化的"跳过"，防止误点广告内部元素）
-POPUP_KEYWORDS = (
-    "续费会员", "会员享专属", "开通会员", "立即开通",
-    "看视频领取", "领取更多时长", "看视频得",
-)
-CLOSE_KEYWORDS = (
-    "关闭", "以后再说", "暂不", "稍后", "我知道了", "取消", "×", "✕", "✖",
-)
-
-# 广告倒计时文案与继续观看挽留提示
-COUNTDOWN_KEYWORDS = (
-    "秒后可领取", "秒后领取", "秒后关闭", "秒后获得",
-    "s后可领取", "s后领取", "S后可领取", "S后领取",
-)
+# 首页锚点、弹窗与倒计时关键词见上方 _CFG 赋值（可在 config.py 中直接改）
 _COUNTDOWN_RE = re.compile(r"(\d+)\s*[秒sS]后")
-CONTINUE_WATCHING_KEYWORDS = ("继续观看", "继续看视频", "继续看广告")
-
-# 当日额度领满特征（命中后立即体面退出，不空耗 10 轮）
-QUOTA_EXHAUSTED_KEYWORDS = (
-    "今日已领完", "今日次数已用完", "今日已达上限",
-    "明日再来", "明天再来", "次数已用完",
-)
+_RETENTION_RES = tuple(re.compile(p) for p in RETENTION_REGEXES)
+_QUOTA_PROMO_RES = tuple(re.compile(p) for p in QUOTA_PROMO_REGEXES)
+_ENTRY_EXCLUDE_RES = tuple(re.compile(p) for p in ENTRY_EXCLUDE_REGEXES)
 
 # 直播间互动弹窗与已在直播间内特征（严格排除"是否继续"，防误点短剧"坚持退出"）
 LIVE_PROMPT_HINTS = (
@@ -557,6 +620,22 @@ def scan_screen_texts():
     比反复调用 Ocr.find 快一个数量级（单次 paddle ~0.8s / mlkit ~0.4s）。
     自动兼容 dict 与 OcrText 两种返回结构。
     """
+    return [(it["text"], it["center_x"], it["center_y"]) for it in scan_screen_ocr_items()]
+
+
+def _item_rect(item):
+    """从单条 OCR 结果提取原始矩形（若有），供限位抖动使用。"""
+    if isinstance(item, dict):
+        raw = item.get("rect") if item.get("rect") is not None else item.get("bounds")
+    else:
+        raw = getattr(item, "rect", None)
+        if raw is None:
+            raw = getattr(item, "bounds", None)
+    return _parse_rect(raw)
+
+
+def scan_screen_ocr_items():
+    """一次全屏 OCR，返回 [{'text','center_x','center_y','rect'}, ...]，保留矩形信息。"""
     try:
         items = Ocr.find_all()
         if not items:
@@ -565,7 +644,8 @@ def scan_screen_texts():
         for it in items:
             parsed = _extract_ocr_item(it)
             if parsed:
-                out.append(parsed)
+                txt, cx, cy = parsed
+                out.append({"text": txt, "center_x": cx, "center_y": cy, "rect": _item_rect(it)})
         return out
     except Exception as e:
         log(f"  全屏 OCR 异常: {e}")
@@ -586,6 +666,188 @@ def _find_in_texts(texts, keywords, rect=None, exclude=None):
                 continue
             return (t, x, y)
     return None
+
+
+def _normalize_entry_text(text):
+    """归一化 OCR 文本：去空格、全角数字/字母转半角，降低版式变化影响。"""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    trans = str.maketrans({
+        "　": "", " ": "", "\t": "", "\n": "", "\r": "",
+        "０": "0", "１": "1", "２": "2", "３": "3", "４": "4",
+        "５": "5", "６": "6", "７": "7", "８": "8", "９": "9",
+    })
+    return s.translate(trans)
+
+
+def _match_entry_text(text, keywords=None, exclude_keywords=None, exclude_regexes=None):
+    """
+    判断一段 OCR 文本是否为广告入口文案。
+    - 先排除会员推销/额度用尽/下载类文案（「免费听30天」等不会误当入口）
+    - 再用 ENTRY_KEYWORDS 按优先级匹配；独立「免」字只认极短文本，避免误点
+    """
+    norm = _normalize_entry_text(text)
+    if not norm:
+        return False
+    for ex in (ENTRY_EXCLUDE_KEYWORDS if exclude_keywords is None else exclude_keywords):
+        if ex in norm:
+            return False
+    for pat in (_ENTRY_EXCLUDE_RES if exclude_regexes is None else exclude_regexes):
+        if pat.search(norm):
+            return False
+    for kw in (ENTRY_KEYWORDS if keywords is None else keywords):
+        kwn = _normalize_entry_text(kw)
+        if kwn == "免":
+            if norm in ("免", "免字"):
+                return True
+        elif kwn and kwn in norm:
+            return True
+    return False
+
+
+def _entry_region_rects():
+    """把 ENTRY_SEARCH_REGIONS 的相对比例转成像素矩形。"""
+    rects = []
+    for region in ENTRY_SEARCH_REGIONS:
+        if not region or len(region) != 4:
+            continue
+        x1, y1, x2, y2 = [float(v) for v in region]
+        rects.append([
+            int(SCREEN_W * x1), int(SCREEN_H * y1),
+            int(SCREEN_W * x2), int(SCREEN_H * y2),
+        ])
+    return rects
+
+
+def discover_ad_entry(texts=None, ocr_items=None, stats=None):
+    """
+    动态发现广告入口（抗 App 改版的核心）：
+      1) 无障碍控件树 text/desc 按 ENTRY_KEYWORDS 在 ENTRY_SEARCH_REGIONS 内查找（毫秒级）
+      2) 一次全屏 OCR（复用 scan_screen_ocr_items），按关键词优先级与区域优先级命中
+      3) 允许 ENTRY_FULLSCREEN_FALLBACK 时放宽到全屏（仍受 ENTRY_EXCLUDE_* 排除）
+    返回 {'text','center_x','center_y','rect','source','ratio'} 或 None。
+    """
+    if not DYNAMIC_ENTRY_ENABLED:
+        return None
+    rects = _entry_region_rects()
+
+    # 1) 控件树优先（text 与 desc 都试）
+    for rect in rects:
+        for by in ("text", "desc"):
+            for kw in ENTRY_KEYWORDS:
+                if _normalize_entry_text(kw) == "免" and by == "desc":
+                    continue  # 独字 desc 过于宽泛，容易误点
+                hit = _selector_find(kw, rect=rect, by=by)
+                if hit and _match_entry_text(hit.get("text", kw)):
+                    cx, cy = hit["center_x"], hit["center_y"]
+                    if _in_rect(cx, cy, rect):
+                        return {
+                            "text": hit.get("text", kw), "center_x": cx, "center_y": cy,
+                            "rect": hit.get("rect"), "source": "selector",
+                            "ratio": (cx / float(SCREEN_W), cy / float(SCREEN_H)),
+                        }
+
+    # 2) OCR 单次全屏扫描，内存匹配
+    if ocr_items is None:
+        ocr_items = scan_screen_ocr_items() if texts is None else [
+            {"text": t, "center_x": x, "center_y": y, "rect": None} for t, x, y in texts
+        ]
+    if not ocr_items:
+        return None
+    ordered = sorted(ocr_items, key=lambda it: next(
+        (i for i, kw in enumerate(ENTRY_KEYWORDS) if _normalize_entry_text(kw) in _normalize_entry_text(it["text"])),
+        len(ENTRY_KEYWORDS),
+    ))
+    for rect in rects:
+        for it in ordered:
+            if not _match_entry_text(it["text"]):
+                continue
+            if not _in_rect(it["center_x"], it["center_y"], rect):
+                continue
+            return {
+                "text": it["text"], "center_x": it["center_x"], "center_y": it["center_y"],
+                "rect": it.get("rect"), "source": "ocr",
+                "ratio": (it["center_x"] / float(SCREEN_W), it["center_y"] / float(SCREEN_H)),
+            }
+
+    if ENTRY_FULLSCREEN_FALLBACK:
+        for it in ordered:
+            if not _match_entry_text(it["text"]):
+                continue
+            cx, cy = it["center_x"], it["center_y"]
+            if 0 <= cx <= SCREEN_W and 0 <= cy <= SCREEN_H:
+                return {
+                    "text": it["text"], "center_x": cx, "center_y": cy,
+                    "rect": it.get("rect"), "source": "ocr-fullscreen",
+                    "ratio": (cx / float(SCREEN_W), cy / float(SCREEN_H)),
+                }
+    return None
+
+
+def is_quota_exhausted(texts, require_home=False):
+    """
+    通用额度耗尽判断：
+      1) 无条件硬特征（「今日已领完」等）
+      2) 首页上的会员推销式特征（「免费听30天」/「免费听7天」或 SVIP/开通会员 + 入口消失）
+      require_home=True 时只走第 2 类；避免广告创意里的推销文案误判
+    """
+    if not texts:
+        return False
+    joined = " | ".join(t for t, _, _ in texts)
+    if not require_home and any(kw in joined for kw in QUOTA_EXHAUSTED_KEYWORDS):
+        return True
+    on_home = is_on_home_page(texts)
+    if not on_home:
+        return False
+    # 首页入口区域内出现「免费听30天 / 免费听7天」等会员推销式文案，且动态发现不认为它是可点入口
+    rects = _entry_region_rects()
+    promo_hit = any(
+        rx.search(_normalize_entry_text(t)) and any(_in_rect(x, y, rect) for rect in rects)
+        for t, x, y in texts
+        for rx in _QUOTA_PROMO_RES
+    )
+    if not promo_hit:
+        return False
+    return discover_ad_entry(texts=texts) is None
+
+
+def _handle_download_popup(texts):
+    """广告中的下载安装弹窗：点「放弃下载/取消下载」，绝不点「立即下载」。"""
+    joined = " | ".join(t for t, _, _ in texts)
+    if not any(h in joined for h in DOWNLOAD_POPUP_HINTS):
+        return False
+    hit = _find_in_texts(texts, DOWNLOAD_POPUP_EXIT_KEYWORDS)
+    if hit:
+        t, x, y = hit
+        log(f"  ⚠️  下载安装弹窗 → 点击 '{t}' @ ({x}, {y})")
+        return safe_click(x, y, f"放弃下载({t})", sleep_after=1.5)
+    return False
+
+
+def get_app_version():
+    """尽力读取汽水音乐版本名，供改版漂移排查（不支持 shell 时返回空串）。"""
+    if not APP_VERSION_ALERT:
+        return ""
+    try:
+        shell_fn = getattr(system, "shell", None)
+        if callable(shell_fn):
+            out = shell_fn(f"dumpsys package {APP_PACKAGE} | grep versionName")
+            if isinstance(out, str) and out.strip():
+                return out.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _log_ui_drift_hint(texts, reason):
+    """连续空跑时输出可操作排查提示与 OCR 样本，避免无声卡死。"""
+    log(f"  ⚠️  UI 漂移告警：{reason}")
+    log("     若汽水音乐已更新，请检查 config.py 的 ENTRY_KEYWORDS / ENTRY_SEARCH_REGIONS / QUOTA_* 配置，")
+    log("     或重新校准 MIAN_PRESETS；也可在 AScript 日志中查看实际 OCR 文本。")
+    sample = " | ".join(t for t, _, _ in (texts or [])[:12])
+    if sample:
+        log(f"     最近 OCR 样本: {sample}")
 
 
 def init_regions():
@@ -646,8 +908,8 @@ def launch_app() -> bool:
 
 def click_mian_button(x_ratio=None, y_ratio=None, label="免字按钮") -> bool:
     """
-    点击「免」字按钮（默认使用 MIAN_X_RATIO / MIAN_Y_RATIO）。
-    实测该按钮为图片/图标（无 text/desc 属性），OCR 识别不稳定，采用屏幕比例坐标。
+    按屏幕比例坐标点击广告入口（动态发现失败时的兜底路径）。
+    默认使用 MIAN_X_RATIO / MIAN_Y_RATIO；函数名与默认 label 保持不变以兼容既有测试。
     """
     rx = MIAN_X_RATIO if x_ratio is None else float(x_ratio)
     ry = MIAN_Y_RATIO if y_ratio is None else float(y_ratio)
@@ -659,10 +921,33 @@ def click_mian_button(x_ratio=None, y_ratio=None, label="免字按钮") -> bool:
 
 def enter_ad_from_home(verify=True) -> bool:
     """
-    从首页进入广告：先点击主入口坐标；若开启多位置自动回退且点击后仍停留在首页，
-    依次尝试 MIAN_FALLBACK_RATIOS（如华为播放页右侧入口），直到成功离开首页。
+    从首页进入广告（三级策略，抗 App 改版）：
+      1) 动态发现：无障碍控件树 / OCR 找「免费听」「免」等入口文字，命中即点文字中心，
+         生效后自动晋升为本次运行主入口（比例坐标）
+      2) 主坐标预设：MIAN_X_RATIO / MIAN_Y_RATIO
+      3) 多位置回退：MIAN_FALLBACK_RATIOS（如华为播放页右侧、红米右下角）
     """
     global MIAN_X_RATIO, MIAN_Y_RATIO
+    if DYNAMIC_ENTRY_ENABLED:
+        entry = discover_ad_entry()
+        if entry:
+            rx, ry = entry["ratio"]
+            log(
+                f"  🔍 动态发现广告入口 '{entry['text']}'（{entry['source']}）"
+                f"@ ({entry['center_x']}, {entry['center_y']}) 比例 ({rx:.3f}, {ry:.3f})"
+            )
+            if safe_click(entry["center_x"], entry["center_y"], f"动态入口({entry['text']})", bound_rect=entry.get("rect")):
+                if not verify or not AUTO_TRY_MIAN_FALLBACK:
+                    return True
+                time.sleep(1.8)
+                if not is_on_home_page():
+                    MIAN_X_RATIO, MIAN_Y_RATIO = rx, ry
+                    log(f"  💡 动态入口已生效！已自动切换主入口为 ({rx:.3f}, {ry:.3f})")
+                    return True
+                log("  ⚠️  动态入口点击后仍停留在首页，回退坐标预设")
+        else:
+            log("  🔍 未动态发现广告入口文字，回退坐标预设")
+
     if not click_mian_button():
         return False
     if not verify or not AUTO_TRY_MIAN_FALLBACK or not MIAN_FALLBACK_RATIOS:
@@ -841,9 +1126,10 @@ def _is_short_drama_retention(joined: str) -> bool:
     防止被直播拦截逻辑误触发而点中"坚持退出"导致放弃奖励。
     """
     has_continue = any(kw in joined for kw in CONTINUE_WATCHING_KEYWORDS)
+    has_retention_pattern = any(rx.search(joined) for rx in _RETENTION_RES)
     if has_continue and "直播" not in joined and "互动" not in joined:
         return True
-    if "坚持退出" in joined and (has_continue or "再看" in joined or "免费听" in joined):
+    if "坚持退出" in joined and (has_continue or has_retention_pattern or "再看" in joined or "免费听" in joined):
         return True
     return False
 
@@ -1052,9 +1338,15 @@ def wait_ad_countdown(timeout=AD_COUNTDOWN_TIMEOUT, stats=None):
         joined = " | ".join(t for t, _, _ in texts)
 
         # 2) 当日额度已用完，提前优雅退出
-        if any(kw in joined for kw in QUOTA_EXHAUSTED_KEYWORDS):
+        if is_quota_exhausted(texts):
             log("  ⚠️  检测到当日广告额度已领完，准备退出")
             return ("quota_exhausted", None)
+
+        # 2B) 下载安装弹窗 → 点「放弃下载」，避免误装广告 App
+        if _handle_download_popup(texts):
+            last_sec_change_ts = time.time()
+            consecutive_home = 0
+            continue
 
         # 3) 领奖进度弹窗挡住画面（如「解锁第4天畅听」），点击按钮继续
         unlock_hit = _find_progress_unlock_button(texts)
@@ -1142,7 +1434,7 @@ def wait_ad_countdown(timeout=AD_COUNTDOWN_TIMEOUT, stats=None):
         if AUTO_CLICK_MIAN and last_sec == -1 and is_on_home_page(texts):
             consecutive_home += 1
             if consecutive_home >= 2:
-                log("  ⚠️  连续检测到仍停留在首页（免字点击可能未触发广告），提前结束等待并重试")
+                log("  ⚠️  连续检测到仍停留在首页（广告入口点击可能未触发广告），提前结束等待并重试")
                 return ("on_home", None)
         else:
             consecutive_home = 0
@@ -1189,7 +1481,7 @@ def claim_reward(reward_pos=None) -> str:
         texts = scan_screen_texts()
         joined = " | ".join(t for t, _, _ in texts)
 
-        if any(kw in joined for kw in QUOTA_EXHAUSTED_KEYWORDS):
+        if is_quota_exhausted(texts):
             log("  ⚠️  弹窗提示当日额度已领完")
             close_hit = _find_in_texts(texts, CLOSE_KEYWORDS)
             if close_hit:
@@ -1309,7 +1601,7 @@ def run_ad_loop(stats=None) -> int:
     if AUTO_CLICK_MIAN:
         log("   🤖 全自动模式运行中，脚本将自动接管每轮广告与奖励领取")
     else:
-        log("   ⚠️  半自动模式：请在手机上手动点一次右上角'免'字，后续由脚本接管")
+        log("   ⚠️  半自动模式：请在手机上手动点一次广告入口（右上角「免」或播放页右下角「免费听」），后续由脚本接管")
 
     success_count = 0
     round_idx = 0
@@ -1319,6 +1611,11 @@ def run_ad_loop(stats=None) -> int:
         round_idx += 1
         log(f"\n---- 第 {round_idx} 轮 ----")
         ensure_awake()
+
+        # 每轮开始前先查一次主页额度状态：出现「免费听30天」等会员推销式入口立即体面退出
+        if AUTO_CLICK_MIAN and is_quota_exhausted(scan_screen_texts()):
+            log("  🎉 首页已出现会员推销式额度用尽入口，今日广告奖励额度已领完，体面退出")
+            break
 
         wait_sec = FIRST_ROUND_TIMEOUT if round_idx == 1 else AD_COUNTDOWN_TIMEOUT
         status, reward_pos = wait_ad_countdown(timeout=wait_sec, stats=stats)
@@ -1333,6 +1630,7 @@ def run_ad_loop(stats=None) -> int:
             log(f"  本轮{reason}（连续 {idle_count}/{MAX_IDLE_ROUNDS}）")
             if idle_count >= MAX_IDLE_ROUNDS:
                 log(f"  ⚠️  连续 {MAX_IDLE_ROUNDS} 轮无广告，可能当日额度已用完，退出")
+                _log_ui_drift_hint(scan_screen_texts(), f"连续 {MAX_IDLE_ROUNDS} 轮未进入广告")
                 break
 
             if status != "on_home":
@@ -1352,11 +1650,11 @@ def run_ad_loop(stats=None) -> int:
             if AUTO_CLICK_MIAN:
                 dismiss_popups(max_rounds=1)
                 if on_home or is_on_home_page():
-                    log("  已确认处于首页 → 尝试重新点击'免'字进入广告")
+                    log("  已确认处于首页 → 尝试重新点击广告入口进入广告")
                     enter_ad_from_home(verify=True)
                     time.sleep(2.5)
                 else:
-                    log("  ⚠️  未确认处于首页，跳过点击'免'字以防误触")
+                    log("  ⚠️  未确认处于首页，跳过点击广告入口以防误触")
             time.sleep(1.0 if status == "on_home" else 2.0)
             continue
 
@@ -1377,6 +1675,7 @@ def run_ad_loop(stats=None) -> int:
             log(f"  ⚠️  第 {round_idx} 轮领取失败（连续 {idle_count}/{MAX_IDLE_ROUNDS}）")
             if idle_count >= MAX_IDLE_ROUNDS:
                 log(f"  ⚠️  连续 {MAX_IDLE_ROUNDS} 轮失败，退出")
+                _log_ui_drift_hint(scan_screen_texts(), f"连续 {MAX_IDLE_ROUNDS} 轮领取失败")
                 break
 
         time.sleep(LOOP_INTERVAL)
@@ -1414,7 +1713,7 @@ def main():
     log("🎵 汽水音乐自动看广告脚本（安卓版）启动")
     log(
         f"   包名: {APP_PACKAGE} | OCR引擎: {OCR_ENGINE} | 预设: {MIAN_PRESET} "
-        f"({MIAN_X_RATIO:.3f}, {MIAN_Y_RATIO:.3f}) | 自动点免字: {AUTO_CLICK_MIAN}"
+        f"({MIAN_X_RATIO:.3f}, {MIAN_Y_RATIO:.3f}) | 动态发现入口: {DYNAMIC_ENTRY_ENABLED} | 自动点入口: {AUTO_CLICK_MIAN}"
     )
     try:
         init_regions()
@@ -1428,6 +1727,9 @@ def main():
             log(f"  ⚠️ 未知 OCR_ENGINE={OCR_ENGINE!r}，保持默认引擎")
 
         setup_unattended()
+        app_ver = get_app_version()
+        if app_ver:
+            log(f"汽水音乐版本: {app_ver}（若日后 UI 改版，可对照此版本排查）")
 
         if not launch_app():
             log("❌ 无法启动汽水音乐，脚本终止")
@@ -1442,16 +1744,16 @@ def main():
 
         if AUTO_CLICK_MIAN:
             if is_on_home_page():
-                log("\n自动模式（前置校验通过）：脚本将自动点'免'字进入广告")
+                log("\n自动模式（前置校验通过）：脚本将动态发现并点击广告入口（「免」/「免费听」）")
                 enter_ad_from_home(verify=True)
                 time.sleep(3.5)
             else:
-                log("\n⚠️  未检测到首页特征，暂不自动点'免'字，直接进入状态监听轮次")
+                log("\n⚠️  未检测到首页特征，暂不自动点击广告入口，直接进入状态监听轮次")
         else:
             log("\n" + "=" * 50)
             log("✅ 准备工作完成，现在请你操作手机：")
             log("   1. 确保汽水音乐停在首页")
-            log("   2. 手动点右上角'免'字（搜索框右边那个）")
+            log("   2. 手动点广告入口（右上角「免」，或播放页右下角「免费听」文字按钮）")
             log("   3. 进入广告后不用管，脚本自动接管")
             log("=" * 50)
 

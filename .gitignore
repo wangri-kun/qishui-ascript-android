@@ -15,6 +15,7 @@ dist/
 
 # 编辑器
 .vscode/.ascript-sync.json
+.vscode/settings.json       # 个人设备 IP（ascript.deviceId）不入库
 .idea/
 *.swp
 

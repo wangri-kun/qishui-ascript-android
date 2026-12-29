@@ -933,5 +933,108 @@ class TestQishuiAndroid(unittest.TestCase):
         self.assertLessEqual(cy, 130)
 
 
+class TestGeneralizedEntryDiscovery(unittest.TestCase):
+    """v3.0 通用化：动态入口发现 / 通用额度耗尽 / 文案外置回归测试"""
+
+    def setUp(self):
+        STUBS.reset()
+        qishui.SCREEN_W = 1080
+        qishui.SCREEN_H = 2400
+        qishui.CLICK_JITTER_PX = 0
+        qishui.DYNAMIC_ENTRY_ENABLED = True
+        qishui.ENTRY_SEARCH_REGIONS = ((0.55, 0.65, 1.00, 0.96), (0.70, 0.00, 1.00, 0.22))
+        qishui.ENTRY_FULLSCREEN_FALLBACK = True
+        qishui.ENTRY_KEYWORDS = ("免费听歌", "免费听", "看广告免费", "免字", "免")
+        qishui.ENTRY_EXCLUDE_KEYWORDS = (
+            "开通会员", "立即开通", "SVIP", "立即购买", "立即下载",
+            "看视频领取", "领取更多时长", "续费会员", "会员享专属",
+        )
+        qishui.ENTRY_EXCLUDE_REGEXES = (r"免费听\s*\d+\s*天", r"免费听\s*\d+\s*日")
+        qishui._ENTRY_EXCLUDE_RES = tuple(qishui.re.compile(p) for p in qishui.ENTRY_EXCLUDE_REGEXES)
+        qishui._QUOTA_PROMO_RES = tuple(qishui.re.compile(p) for p in qishui.QUOTA_PROMO_REGEXES)
+        qishui._RETENTION_RES = tuple(qishui.re.compile(p) for p in qishui.RETENTION_REGEXES)
+        qishui.MIAN_X_RATIO = 0.937
+        qishui.MIAN_Y_RATIO = 0.063
+        qishui.AUTO_TRY_MIAN_FALLBACK = True
+        qishui.AUTO_CLICK_MIAN = True
+        qishui.MAX_IDLE_ROUNDS = 10
+        qishui.MAX_LOOP_COUNT = 100
+
+    def test_discover_ad_entry_finds_bottom_right_free_listen(self):
+        STUBS.ocr_find_all_handler = lambda: _ocr_dicts(
+            ("模式选择", 200, 180), ("发现", 180, 2300), ("免费听", 974, 2268)
+        )
+        hit = qishui.discover_ad_entry()
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["text"], "免费听")
+        self.assertEqual((hit["center_x"], hit["center_y"]), (974, 2268))
+        self.assertEqual(hit["source"], "ocr")
+
+    def test_discover_ad_entry_excludes_quota_promo_and_long_text(self):
+        STUBS.ocr_find_all_handler = lambda: _ocr_dicts(
+            ("免费听30天", 974, 2268), ("免广告特权", 900, 150), ("会员免流量", 300, 200)
+        )
+        self.assertIsNone(qishui.discover_ad_entry())
+
+    def test_discover_ad_entry_uses_selector_desc_in_region(self):
+        STUBS.selector_handler = lambda by, val: (
+            FakeNode(rect=FakeAScriptRect(900, 80, 1020, 160))
+            if by == "desc" and val == "免费听" else None
+        )
+        hit = qishui.discover_ad_entry()
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["source"], "selector")
+        self.assertEqual((hit["center_x"], hit["center_y"]), (960, 120))
+
+    def test_enter_ad_from_home_prefers_dynamic_entry_and_promotes_ratio(self):
+        STUBS.ocr_find_all_handler = lambda: _ocr_dicts(
+            ("模式选择", 200, 180), ("发现", 180, 2300), ("免费听", 974, 2268)
+        )
+        home_seq = iter([False])  # 动态入口点击后已离开首页
+        with patch.object(qishui, "is_on_home_page", lambda: next(home_seq)), patch.object(qishui.time, "sleep"):
+            ok = qishui.enter_ad_from_home(verify=True)
+        self.assertTrue(ok)
+        self.assertEqual(STUBS.clicks, [(974, 2268)])
+        self.assertAlmostEqual(qishui.MIAN_X_RATIO, 974 / 1080.0, places=3)
+        self.assertAlmostEqual(qishui.MIAN_Y_RATIO, 2268 / 2400.0, places=3)
+
+    def test_is_quota_exhausted_recognizes_home_promo_only(self):
+        home_texts = [("模式选择", 200, 180), ("发现", 180, 2300), ("免费听30天", 974, 2268)]
+        self.assertTrue(qishui.is_quota_exhausted(home_texts))
+        # 广告页创意里的推销文案不得误判为额度耗尽
+        ad_texts = [("免费听30天", 540, 1200), ("12秒后可领取", 260, 100)]
+        self.assertFalse(qishui.is_quota_exhausted(ad_texts))
+        # 首页非入口区域的会员横幅也不得误判为额度耗尽
+        banner_texts = [("模式选择", 200, 180), ("发现", 180, 2300), ("免费听30天", 300, 600)]
+        self.assertFalse(qishui.is_quota_exhausted(banner_texts))
+        # 硬特征在任何页面都生效
+        self.assertTrue(qishui.is_quota_exhausted([("今日已领完", 540, 1200)]))
+
+    def test_run_ad_loop_exits_immediately_on_home_quota_promo(self):
+        STUBS.ocr_find_all_handler = lambda: _ocr_dicts(
+            ("模式选择", 200, 180), ("发现", 180, 2300), ("免费听30天", 974, 2268)
+        )
+        with patch.object(qishui, "wait_ad_countdown", side_effect=AssertionError("不应进入等待阶段")):
+            total = qishui.run_ad_loop()
+        self.assertEqual(total, 0)
+        self.assertEqual(STUBS.clicks, [])
+
+    def test_download_popup_clicks_give_up_not_download(self):
+        texts = [("开心消消乐", 540, 800), ("立即下载", 540, 1300), ("放弃下载", 540, 1600)]
+        with patch.object(qishui.time, "sleep"):
+            self.assertTrue(qishui._handle_download_popup(texts))
+        self.assertEqual(STUBS.clicks, [(540, 1600)])
+
+    def test_retention_regex_recognizes_new_copy(self):
+        self.assertTrue(qishui._is_short_drama_retention("再看08秒得 | 第12日免费听 | 继续观看 | 坚持退出"))
+
+    def test_validate_config_rejects_bad_entry_regions(self):
+        bad = dict(qishui._DEFAULT_CONFIG)
+        bad["ENTRY_SEARCH_REGIONS"] = ((2.0, 0.1, 0.5, 0.9),)
+        validated, warns = qishui._validate_config(bad)
+        self.assertEqual(validated["ENTRY_SEARCH_REGIONS"], qishui._DEFAULT_CONFIG["ENTRY_SEARCH_REGIONS"])
+        self.assertTrue(any("ENTRY_SEARCH_REGIONS" in w for w in warns))
+
+
 if __name__ == "__main__":
     unittest.main()
