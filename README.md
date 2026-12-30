@@ -1,7 +1,7 @@
 # 汽水音乐 安卓自动化脚本
 
-[![Unit Tests CI](https://github.com/wangyudawang1/qishuiAScriptProject/actions/workflows/test.yml/badge.svg)](https://github.com/wangyudawang1/qishuiAScriptProject/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/wangyudawang1/qishuiAScriptProject?display_name=tag)](https://github.com/wangyudawang1/qishuiAScriptProject/releases)
+[![Unit Tests CI](https://github.com/wangri-kun/qishui-ascript-android/actions/workflows/test.yml/badge.svg)](https://github.com/wangri-kun/qishui-ascript-android/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/wangri-kun/qishui-ascript-android?display_name=tag)](https://github.com/wangri-kun/qishui-ascript-android/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Android-green)
 ![Framework](https://img.shields.io/badge/framework-AScript-blue)
@@ -33,7 +33,7 @@
 | **多机型入口预设 & 进度弹窗/落地页兼容** | 缺少「解锁第N天畅听」与会员推销落地页关闭逻辑 | 配置抽离至 [`config.py`](config.py)，内置 3 套坐标预设 + 生效自动晋升、启动校验与异常告警；精准处理进度解锁弹窗、下载安装弹窗（点「放弃下载」）与大小写兼容的 App 内落地页 |
 | **精准首页校验、快速重进 & 倒计时早退** | 首页全屏子串匹配易误判；点「免」未进广告会干等满 65 秒；视频缓冲冻结会死等满 95 秒 | 顶部/底部区域分离 + 底部标签精确匹配；全自动模式连续检测到仍在首页立即提前重进（`on_home`）；同一倒计时秒数停滞 ≥ 15 秒提前结束，且兼容 `s后` 英文缩写倒计时；领奖阶段新增前台劫持拦截防止误计成功 |
 | **防机械点击微抖动 & 目标次数控制** | 固定像素坐标连点，控件点击抖动缺少边界限制；无领满 N 次自动停止与结束提示 | 新增 `CLICK_JITTER_PX`（结合控件 `rect` 限位 ±4px 微抖动）、`TARGET_CLAIM_COUNT` 与可选 `Toast` 统计汇总 |
-| **工程规范、测试 CI 与手机端直装包** | 测试覆盖不足且无开箱即用手机包 | 扩充至 **59 组零真机依赖单元测试**（[`tests/test_qishui_android.py`](tests/test_qishui_android.py)）、3 OS × 4 Python 矩阵 CI，并在 [Releases](https://github.com/wangyudawang1/qishuiAScriptProject/releases) 提供纯净手机端 `.zip` |
+| **工程规范、测试 CI 与手机端直装包** | 测试覆盖不足且无开箱即用手机包 | 扩充至 **59 组零真机依赖单元测试**（[`tests/test_qishui_android.py`](tests/test_qishui_android.py)）、3 OS × 4 Python 矩阵 CI，并在 [Releases](https://github.com/wangri-kun/qishui-ascript-android/releases) 提供纯净手机端 `.zip` |
 
 ---
 
@@ -91,7 +91,7 @@ qishuiAScriptProject/
 
 ## 快速开始
 
-> 💡 **免电脑 / 纯手机用户**：可直接前往 [Releases](https://github.com/wangyudawang1/qishuiAScriptProject/releases) 下载 `qishuiAScriptProject-v*.zip` 纯净工程包，解压导入 AScript App 即可使用。
+> 💡 **免电脑 / 纯手机用户**：可直接前往 [Releases](https://github.com/wangri-kun/qishui-ascript-android/releases) 下载 `qishuiAScriptProject-v*.zip` 纯净工程包，解压导入 AScript App 即可使用。
 
 ### 1. 手机端
 
