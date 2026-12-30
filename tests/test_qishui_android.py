@@ -653,6 +653,16 @@ class TestQishuiAndroid(unittest.TestCase):
         self.assertEqual((x, y), (0.5, 0.814))
         self.assertIsNone(warn)
 
+    def test_resolve_mian_ratio_non_numeric_override_falls_back(self):
+        # 覆盖值误填为非数字字符串（如 "abc"/"左上"）时应回退预设并告警，而不是 float() 崩溃
+        x, y, warn = qishui._resolve_mian_ratio(
+            qishui.MIAN_PRESETS, "redmi_note_14_pro_plus", "abc", "xyz"
+        )
+        self.assertEqual((x, y), (0.798, 0.836))
+        self.assertIsNotNone(warn)
+        self.assertIn("MIAN_X_RATIO", warn)
+        self.assertIn("MIAN_Y_RATIO", warn)
+
     def test_is_on_home_page_rejects_ad_copy_false_positives(self):
         # 广告正文中出现"发现更多好物"、"汽水音乐会员"不应被误判为首页
         ad_texts = [
@@ -816,12 +826,26 @@ class TestQishuiAndroid(unittest.TestCase):
         bad["LOOP_INTERVAL"] = True       # bool 不能当 int 用
 
         validated, warns = qishui._validate_config(bad)
-        self.assertEqual((validated["MIAN_X_RATIO"], validated["MIAN_Y_RATIO"]), (0.937, 0.063))
+        self.assertEqual((validated["MIAN_X_RATIO"], validated["MIAN_Y_RATIO"]), (0.937, 0.5))
         self.assertEqual(validated["MAX_LOOP_COUNT"], qishui._DEFAULT_CONFIG["MAX_LOOP_COUNT"])
         self.assertEqual(validated["MAX_AD_TIMEOUT"], 80)
         self.assertEqual(validated["CLICK_JITTER_PX"], 0)
         self.assertEqual(validated["LOOP_INTERVAL"], 0)
         self.assertGreaterEqual(len(warns), 5)
+
+    def test_validate_config_validates_engine_selector_and_bools(self):
+        bad = dict(qishui._DEFAULT_CONFIG)
+        bad["OCR_ENGINE"] = "tesseract"
+        bad["SELECTOR_MODE"] = -1
+        bad["AUTO_CLICK_MIAN"] = "False"   # 字符串 "False" 会被误当真值，必须回退
+        bad["KEEP_SCREEN_ON"] = 0
+
+        validated, warns = qishui._validate_config(bad)
+        self.assertEqual(validated["OCR_ENGINE"], "paddle")
+        self.assertEqual(validated["SELECTOR_MODE"], qishui._DEFAULT_CONFIG["SELECTOR_MODE"])
+        self.assertIs(validated["AUTO_CLICK_MIAN"], True)
+        self.assertIs(validated["KEEP_SCREEN_ON"], True)
+        self.assertGreaterEqual(len(warns), 4)
 
     def test_load_user_config_warns_on_broken_config_file(self):
         with tempfile.TemporaryDirectory() as tmpdir:

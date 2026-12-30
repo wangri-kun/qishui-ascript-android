@@ -75,17 +75,18 @@ def _validate_config(resolved):
     warnings = []
     default_ratio = _DEFAULT_CONFIG["MIAN_PRESETS"]["default_top_right"]
 
+    # 分别校验 X/Y，仅回退非法分量，保留另一项合法值（避免"一错全重置"）
     rx = resolved.get("MIAN_X_RATIO")
     ry = resolved.get("MIAN_Y_RATIO")
-    if not (_is_valid_number(rx) and _is_valid_number(ry) and 0.0 < float(rx) < 1.0 and 0.0 < float(ry) < 1.0):
-        warnings.append(
-            f"MIAN_X_RATIO/MIAN_Y_RATIO=({rx!r}, {ry!r}) 必须为 (0, 1) 区间比例坐标，"
-            f"已回退 {default_ratio}"
-        )
+    if not (_is_valid_number(rx) and 0.0 < float(rx) < 1.0):
+        warnings.append(f"MIAN_X_RATIO={rx!r} 必须为 (0, 1) 区间比例坐标，已回退 {default_ratio[0]}")
         resolved["MIAN_X_RATIO"] = float(default_ratio[0])
-        resolved["MIAN_Y_RATIO"] = float(default_ratio[1])
     else:
         resolved["MIAN_X_RATIO"] = float(rx)
+    if not (_is_valid_number(ry) and 0.0 < float(ry) < 1.0):
+        warnings.append(f"MIAN_Y_RATIO={ry!r} 必须为 (0, 1) 区间比例坐标，已回退 {default_ratio[1]}")
+        resolved["MIAN_Y_RATIO"] = float(default_ratio[1])
+    else:
         resolved["MIAN_Y_RATIO"] = float(ry)
 
     for key in (
@@ -112,6 +113,30 @@ def _validate_config(resolved):
             warnings.append(f"{key}={val!r} 非法或 < 0，已钳位为 0")
             resolved[key] = 0
 
+    # SELECTOR_MODE 必须为非负整数（2=FILTERED_SIMPLE / 9=Root / 6=HID）
+    sm = resolved.get("SELECTOR_MODE")
+    if not _is_valid_number(sm) or int(sm) < 0:
+        warnings.append(f"SELECTOR_MODE={sm!r} 非法，已回退默认 {_DEFAULT_CONFIG['SELECTOR_MODE']}")
+        resolved["SELECTOR_MODE"] = _DEFAULT_CONFIG["SELECTOR_MODE"]
+    else:
+        resolved["SELECTOR_MODE"] = int(sm)
+
+    # OCR_ENGINE 仅支持 paddle / mlkit
+    if resolved.get("OCR_ENGINE") not in ("paddle", "mlkit"):
+        warnings.append(f"OCR_ENGINE={resolved.get('OCR_ENGINE')!r} 仅支持 paddle/mlkit，已回退 paddle")
+        resolved["OCR_ENGINE"] = "paddle"
+
+    # 布尔开关必须为真实 bool（避免字符串 "False" 被当作真值）
+    for key in (
+        "KEEP_SCREEN_ON", "AUTO_RESTART_APP", "ENABLE_COLD_RESTART_FALLBACK",
+        "SHOW_SUMMARY_TOAST", "AUTO_TRY_MIAN_FALLBACK", "AUTO_CLICK_MIAN",
+        "DYNAMIC_ENTRY_ENABLED", "ENTRY_FULLSCREEN_FALLBACK", "APP_VERSION_ALERT",
+    ):
+        val = resolved.get(key)
+        if not isinstance(val, bool):
+            warnings.append(f"{key}={val!r} 非布尔值，已回退默认 {_DEFAULT_CONFIG[key]}")
+            resolved[key] = _DEFAULT_CONFIG[key]
+
     if resolved["MAX_AD_TIMEOUT"] < resolved["AD_COUNTDOWN_TIMEOUT"]:
         warnings.append(
             f"MAX_AD_TIMEOUT={resolved['MAX_AD_TIMEOUT']!r} 小于 "
@@ -136,20 +161,39 @@ def _validate_config(resolved):
 
 
 def _resolve_mian_ratio(presets, preset_name, x_override, y_override):
-    """解析「免」字坐标：手动比例优先，其次取预设；预设名不存在时回退默认坐标并返回警告。"""
+    """解析「免」字坐标：手动比例优先，其次取预设；预设名或坐标值非法时回退默认坐标并返回告警。"""
     default_ratio = _DEFAULT_CONFIG["MIAN_PRESETS"]["default_top_right"]
-    preset_warning = None
+    warnings = []
+
     if preset_name in presets:
         preset_ratio = presets[preset_name]
     else:
         preset_ratio = default_ratio
-        preset_warning = (
+        warnings.append(
             f"MIAN_PRESET={preset_name!r} 不在 MIAN_PRESETS 中，已回退 {default_ratio}；"
             f"可选预设: {sorted(presets)}"
         )
-    x_ratio = float(preset_ratio[0]) if x_override is None else float(x_override)
-    y_ratio = float(preset_ratio[1]) if y_override is None else float(y_override)
-    return x_ratio, y_ratio, preset_warning
+
+    try:
+        px, py = float(preset_ratio[0]), float(preset_ratio[1])
+    except (TypeError, ValueError, IndexError):
+        px, py = float(default_ratio[0]), float(default_ratio[1])
+        if not warnings:
+            warnings.append(f"MIAN_PRESETS[{preset_name!r}] 坐标非法，已回退 {default_ratio}")
+
+    def _coerce(override, fallback, axis):
+        """把覆盖值安全转为 float：非数字时回退预设分量并告警，绝不抛异常。"""
+        if override is None:
+            return fallback
+        try:
+            return float(override)
+        except (TypeError, ValueError):
+            warnings.append(f"MIAN_{axis}_RATIO={override!r} 无法转为数字，已回退 {fallback}")
+            return fallback
+
+    x_ratio = _coerce(x_override, px, "X")
+    y_ratio = _coerce(y_override, py, "Y")
+    return x_ratio, y_ratio, ("；".join(warnings) if warnings else None)
 
 
 def _load_user_config():
@@ -219,6 +263,7 @@ AUTO_RESTART_APP = _CFG["AUTO_RESTART_APP"]
 ENABLE_COLD_RESTART_FALLBACK = _CFG["ENABLE_COLD_RESTART_FALLBACK"]
 SHOW_SUMMARY_TOAST = _CFG["SHOW_SUMMARY_TOAST"]
 OCR_ENGINE = _CFG["OCR_ENGINE"]
+LOG_FILE = _CFG["LOG_FILE"]
 CLICK_JITTER_PX = _CFG["CLICK_JITTER_PX"]
 
 MIAN_PRESETS = _CFG["MIAN_PRESETS"]
@@ -303,6 +348,12 @@ def log(msg: str):
     """统一日志打印（兼容 Windows 等非 UTF-8 控制台编码，永不抛出编码异常）"""
     ts = time.strftime("%H:%M:%S", time.localtime())
     line = f"[{ts}] {msg}"
+    if LOG_FILE:
+        try:
+            with open(LOG_FILE, "a", encoding="utf-8") as fp:
+                fp.write(line + "\n")
+        except Exception:
+            pass
     try:
         print(line)
     except UnicodeEncodeError:
@@ -400,15 +451,19 @@ def _extract_ocr_item(item):
 
 
 def get_screen_size():
-    """获取屏幕尺寸，读取 Device.display() 并提供安全默认值兜底"""
-    try:
-        d = Device.display()
-        w = int(getattr(d, "widthPixels", 0) or 0)
-        h = int(getattr(d, "heightPixels", 0) or 0)
-        if w > 0 and h > 0:
-            return w, h
-    except Exception as e:
-        log(f"  Device.display() 取值失败: {e}")
+    """获取屏幕尺寸，读取 Device.display() 并提供安全默认值兜底（失败时重试一次并显式告警）"""
+    for attempt in (1, 2):
+        try:
+            d = Device.display()
+            w = int(getattr(d, "widthPixels", 0) or 0)
+            h = int(getattr(d, "heightPixels", 0) or 0)
+            if w > 0 and h > 0:
+                return w, h
+        except Exception as e:
+            log(f"  Device.display() 取值失败（第 {attempt} 次）: {e}")
+        if attempt == 1:
+            time.sleep(0.2)
+    log(f"  ⚠️ 未能读取真实屏幕尺寸，回退默认 {SCREEN_W}x{SCREEN_H}，坐标可能偏移，请检查 AScript 授权/悬浮窗")
     return SCREEN_W, SCREEN_H
 
 
@@ -1142,9 +1197,9 @@ def _close_top_overlay(texts, top_y_ratio, desc_prefix, label, include_exit=True
         safe_click(x, y, f"{desc_prefix}({t})", sleep_after=1.5)
         return True
 
-    top_right_x = [int(SCREEN_W * 0.78), 0, SCREEN_W, int(SCREEN_H * min(top_y_ratio, 0.20))]
+    top_right_rect = [int(SCREEN_W * 0.78), 0, SCREEN_W, int(SCREEN_H * min(top_y_ratio, 0.20))]
     for t, x, y in (texts or []):
-        if t.strip() in ("X", "x") and _in_rect(x, y, top_right_x):
+        if t.strip() in ("X", "x") and _in_rect(x, y, top_right_rect):
             log(f"  ⚠️  {label} → 点击右上角 '{t}' @ ({x}, {y})")
             safe_click(x, y, f"{desc_prefix}(X)", sleep_after=1.5)
             return True
