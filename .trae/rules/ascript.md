@@ -373,7 +373,7 @@ iOS 控件基于 WDA,**反复 dump 可能让 App 卡死或崩溃**。路径优�
 - 不要用 `sys.argv` / `argparse` —— 脚本不是命令行启动,无 argv
 - 云控参数走 PythonService 注入到 `builtins` 命名空间
 
-### 3.5 eval_python 红线(详见 [`AGENT_EVAL_GUIDE.md`](./AGENT_EVAL_GUIDE.md))
+### 3.5 eval_python 红线
 
 eval_python 跑在 App 主进程主线程,几百毫秒一轮。硬约束:
 
@@ -535,8 +535,6 @@ _result = json.dumps({
 - ❌ 在脚本里写不存在的图片路径(`FindImages.find("login.png")`)—— 路径必须先裁图存出来
 - ❌ 跳过步骤 1-3 直接写 `FindImages.find` —— 模板路径不存在,运行时 `FileNotFoundError`
 - ✓ 模板存到 `R.img("auto/...")` 子目录,跟手工放的资源分开,方便清理
-
-详细片段参见 [`AGENT_EVAL_GUIDE.md`](./AGENT_EVAL_GUIDE.md) "片段 B / 片段 C"。
 
 ---
 

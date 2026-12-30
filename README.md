@@ -2,7 +2,6 @@
 
 [![Unit Tests CI](https://github.com/wangyudawang1/qishuiAScriptProject/actions/workflows/test.yml/badge.svg)](https://github.com/wangyudawang1/qishuiAScriptProject/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/wangyudawang1/qishuiAScriptProject?display_name=tag)](https://github.com/wangyudawang1/qishuiAScriptProject/releases)
-[![Unit Tests](https://img.shields.io/badge/Tests-58%2F58%20ALL%20GREEN-brightgreen)](tests/test_qishui_android.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Android-green)
 ![Framework](https://img.shields.io/badge/framework-AScript-blue)
@@ -34,7 +33,7 @@
 | **多机型入口预设 & 进度弹窗/落地页兼容** | 缺少「解锁第N天畅听」与会员推销落地页关闭逻辑 | 配置抽离至 [`config.py`](config.py)，内置 3 套坐标预设 + 生效自动晋升、启动校验与异常告警；精准处理进度解锁弹窗、下载安装弹窗（点「放弃下载」）与大小写兼容的 App 内落地页 |
 | **精准首页校验、快速重进 & 倒计时早退** | 首页全屏子串匹配易误判；点「免」未进广告会干等满 65 秒；视频缓冲冻结会死等满 95 秒 | 顶部/底部区域分离 + 底部标签精确匹配；全自动模式连续检测到仍在首页立即提前重进（`on_home`）；同一倒计时秒数停滞 ≥ 15 秒提前结束，且兼容 `s后` 英文缩写倒计时；领奖阶段新增前台劫持拦截防止误计成功 |
 | **防机械点击微抖动 & 目标次数控制** | 固定像素坐标连点，控件点击抖动缺少边界限制；无领满 N 次自动停止与结束提示 | 新增 `CLICK_JITTER_PX`（结合控件 `rect` 限位 ±4px 微抖动）、`TARGET_CLAIM_COUNT` 与可选 `Toast` 统计汇总 |
-| **工程规范、测试 CI 与手机端直装包** | 测试覆盖不足且无开箱即用手机包 | 扩充至 **58 组零真机依赖单元测试**（[`tests/test_qishui_android.py`](tests/test_qishui_android.py)）、4 矩阵 CI，并在 [Releases](https://github.com/wangyudawang1/qishuiAScriptProject/releases) 提供纯净手机端 `.zip` |
+| **工程规范、测试 CI 与手机端直装包** | 测试覆盖不足且无开箱即用手机包 | 扩充至 **59 组零真机依赖单元测试**（[`tests/test_qishui_android.py`](tests/test_qishui_android.py)）、3 OS × 4 Python 矩阵 CI，并在 [Releases](https://github.com/wangyudawang1/qishuiAScriptProject/releases) 提供纯净手机端 `.zip` |
 
 ---
 
@@ -71,13 +70,14 @@ flowchart TD
 ```text
 qishuiAScriptProject/
 ├── __init__.py                     # 安卓版主入口与核心状态机（AScript 工程约定文件名）
-├── config.py                       # 独立用户配置（动态入口发现、坐标预设、超时、外置关键词等）
+├── config.py                       # 用户配置（默认值引用 defaults.py，可覆盖）
+├── defaults.py                     # 工厂默认配置（单一真源，请勿改）
 ├── __init___ios_backup.py          # 原 iOS 版脚本完整备份
 ├── tests/
-│   └── test_qishui_android.py      # 58 组核心状态机与通用化回归单元测试（纯标准库）
+│   └── test_qishui_android.py      # 59 组核心状态机与通用化回归单元测试（纯标准库）
 ├── .github/
 │   ├── workflows/
-│   │   ├── test.yml                # GitHub Actions 4 矩阵 CI
+│   │   ├── test.yml                # GitHub Actions 3 OS × 4 Python 矩阵 CI
 │   │   └── release.yml             # Tag 发布自动打包纯净手机端 .zip
 │   └── ISSUE_TEMPLATE/             # Bug 反馈与机型坐标分享模板
 ├── res/img/                        # 工程图标与模板图
@@ -113,8 +113,12 @@ qishuiAScriptProject/
 - **运行工程**：在 VS Code 里用 AScript 插件运行工程，或让 AI 调用 `run_project`。
 - **本地运行全部单元测试（零真机依赖）**：
   ```bash
-  python -m py_compile config.py __init__.py tests/test_qishui_android.py
+  python -m py_compile config.py __init__.py defaults.py tests/test_qishui_android.py
   python -m unittest discover -s tests -v
+  ```
+- **本地静态检查（可选，需先 `pip install ruff`）**：
+  ```bash
+  python -m ruff check __init__.py config.py defaults.py tests/
   ```
 
 ## 让它自己跑（无人值守）
@@ -183,8 +187,9 @@ AScript 没有内置定时任务，用手机系统自带的能力：
 | `AUTO_RESTART_APP` | `True` | 连续失败达到 3 的倍数轮次时自动重启 App 恢复 |
 | `ENABLE_COLD_RESTART_FALLBACK` | `False` | 重启恢复时是否通过 shell 执行 `am force-stop`（Root/Shizuku 适用） |
 | `OCR_ENGINE` | `"paddle"` | OCR 引擎（仅支持 `"paddle"` / `"mlkit"`） |
+| `LOG_FILE` | `""` | 可选日志落盘路径（空字符串 = 不落盘，仅控制台输出） |
 | `LOOP_INTERVAL` | `3` | 每轮间隔秒数 |
-| `MAX_LOOP_COUNT` | `100` | 最大循环次数（约 40 分钟） |
+| `MAX_LOOP_COUNT` | `100` | 最大循环次数（防死循环；实际时长取决于单轮广告，极端可远超 40 分钟） |
 | `MAX_IDLE_ROUNDS` | `10` | 连续空跑退出阈值（若识别到今日领完文案则立即提前退出） |
 
 ### 已实测机型坐标预设表
@@ -199,7 +204,7 @@ AScript 没有内置定时任务，用手机系统自带的能力：
 
 ### 抗版本更新：改文案不用改代码
 
-所有界面识别文案（首页锚点、弹窗关闭词、倒计时、挽留弹窗、额度耗尽、下载弹窗、动态入口关键词）均已集中到 [`config.py`](config.py) 下半部分，并在 `__init__.py` 的 `_DEFAULT_CONFIG` 同步兜底。汽水音乐更新后：
+所有界面识别文案（首页锚点、弹窗关闭词、倒计时、挽留弹窗、额度耗尽、下载弹窗、动态入口关键词）均已集中到 [`defaults.py`](defaults.py)（单一真源），可在 [`config.py`](config.py) 中覆盖；`__init__.py` 的 `_DEFAULT_CONFIG` 从 `defaults.py` 加载兜底。汽水音乐更新后：
 
 1. 若入口文字/位置变了 → 改 `ENTRY_KEYWORDS` / `ENTRY_SEARCH_REGIONS`，或补一条 `MIAN_PRESETS`
 2. 若额度用尽文案变了 → 改 `QUOTA_PROMO_REGEXES`（默认 `免费听\s*\d+\s*天` 已在首页兜底识别「免费听30天」）

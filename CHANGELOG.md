@@ -1,5 +1,17 @@
 # 更新日志 (Changelog)
 
+## 未发布 (Unreleased)
+
+### 完善 (Polish)
+- **清理未引用图片资源**：删除 `res/img/img_1785263403257.png` 与 `res/img/img_zhibojian-close01.png`（代码中无引用，避免打包体积）。
+- **README 徽章去静态化**：移除写死的 `Tests-58/58 ALL GREEN` 静态徽章（已有动态 CI 徽章），消除测试数漂移；修正 `MAX_LOOP_COUNT` 时长描述。
+- **配置校验增强（`_validate_config`）**：`MIAN_X_RATIO` / `MIAN_Y_RATIO` 改为分项校验（不再"一错全重置"）；新增 `SELECTOR_MODE`、`OCR_ENGINE` 取值校验与布尔开关类型校验。
+- **配置单一真源（`defaults.py`）**：工厂默认配置抽离至 `defaults.py`，`__init__.py` 与 `config.py` 均从它读取，消除默认值双重维护；`test_config_py_keys_match_default_config` 同步强化为校验键值一致性。
+- **可选日志落盘（`LOG_FILE`）**：`log()` 支持同时写文件，便于无人值守长跑事后追溯 UI 漂移 OCR 样本。
+- **屏幕尺寸读取兜底告警**：`get_screen_size()` 失败时重试一次并显式告警，避免异形屏静默坐标偏移。
+- **CI 增强**：测试矩阵扩展至 3 OS × 4 Python，并新增 `coverage` 覆盖率报告。
+- **ruff 静态检查（`pyproject.toml`）**：引入 ruff（`select=["E9","F"]` 只查真实 bug）并接入 CI，确保代码无基础缺陷。
+
 ## v2.1.0 (2026-12-14)
 
 ### 新增与优化 (Added & Improved)
