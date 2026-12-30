@@ -26,7 +26,7 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: |
-          python -m py_compile config.py __init__.py tests/test_qishui_android.py
+          python -m py_compile config.py __init__.py defaults.py tests/test_qishui_android.py
           python -m unittest discover -s tests -v
 
       - name: Build clean AScript phone-ready archive
@@ -34,7 +34,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           PKG_DIR="qishuiAScriptProject"
           mkdir -p "dist/${PKG_DIR}"
-          cp __init__.py config.py "dist/${PKG_DIR}/"
+          cp __init__.py config.py defaults.py "dist/${PKG_DIR}/"
           cp -r res "dist/${PKG_DIR}/"
           (cd dist && zip -r "../qishuiAScriptProject-${TAG}.zip" "${PKG_DIR}")
           ls -lh "qishuiAScriptProject-${TAG}.zip"

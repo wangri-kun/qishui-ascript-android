@@ -798,8 +798,12 @@ class TestQishuiAndroid(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("qishui_repo_config_check", cfg_path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        for key in qishui._DEFAULT_CONFIG:
+        for key, default_val in qishui._DEFAULT_CONFIG.items():
             self.assertTrue(hasattr(mod, key), f"config.py 缺少配置项 {key}")
+            self.assertEqual(
+                getattr(mod, key), default_val,
+                f"config.py 的 {key} 与 __init__.py _DEFAULT_CONFIG 默认值不一致",
+            )
 
     def test_validate_config_warns_and_clamps_invalid_values(self):
         bad = dict(qishui._DEFAULT_CONFIG)
