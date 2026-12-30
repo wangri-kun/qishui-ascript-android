@@ -15,7 +15,7 @@
 > **本项目改造自 [@wei6718189](https://github.com/wei6718189) 的开源项目 [wei6718189/qishuiAScriptProject](https://github.com/wei6718189/qishuiAScriptProject)（iOS 版）**
 >
 > 原项目是 iOS 专用脚本，依赖 WebDriverAgent + `ascript.ios.*`。  
-> 本项目在其基础上完成 **Android 平台完整适配**，改写为 `ascript.android.*` 引擎，并针对复杂广告生态完成了全链路稳定性加固；原 iOS 代码完整保留在 [`__init___ios_backup.py`](./__init___ios_backup.py)。
+> 本项目在其基础上完成 **Android 平台完整适配**，改写为 `ascript.android.*` 引擎，并针对复杂广告生态完成了全链路稳定性加固；原 iOS 代码完整保留在 [`docs/legacy/ios_backup.py`](docs/legacy/ios_backup.py)。
 >
 > 衷心感谢原作者 [@wei6718189](https://github.com/wei6718189) 的开源贡献！
 
@@ -72,7 +72,9 @@ qishuiAScriptProject/
 ├── __init__.py                     # 安卓版主入口与核心状态机（AScript 工程约定文件名）
 ├── config.py                       # 用户配置（默认值引用 defaults.py，可覆盖）
 ├── defaults.py                     # 工厂默认配置（单一真源，请勿改）
-├── __init___ios_backup.py          # 原 iOS 版脚本完整备份
+├── docs/
+│   └── legacy/
+│       └── ios_backup.py           # 原 iOS 版脚本完整备份（仅留档，不参与运行）
 ├── tests/
 │   └── test_qishui_android.py      # 59 组核心状态机与通用化回归单元测试（纯标准库）
 ├── .github/

@@ -20,7 +20,7 @@ tests/
 README.md
 CHANGELOG.md
 LICENSE
-__init___ios_backup.py
+docs/
 
 # ── 版本控制 ──
 .git/
