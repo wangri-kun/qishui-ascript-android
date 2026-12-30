@@ -82,7 +82,7 @@ qishuiAScriptProject/
 │   └── ISSUE_TEMPLATE/             # Bug 反馈与机型坐标分享模板
 ├── res/img/                        # 工程图标与模板图
 ├── .vscode/
-│   ├── settings.json               # 平台 / 设备地址 / Python 路径
+│   ├── settings.example.json     # 配置模板：平台 / 设备地址 / Python 路径（复制为 settings.json 后修改）
 │   └── .syncignore                 # 手机端同步排除规则（自动排除 tests/、.github/、文档等）
 ├── .trae/rules/ascript.md          # AScript AI 编码规则
 ├── LICENSE                         # MIT 开源协议
